@@ -34,3 +34,19 @@ export function isDay(s: string): boolean {
 export function weekdayOf(day: string): number {
   return new Date(`${day}T00:00:00Z`).getUTCDay();
 }
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export function weekdayName(day: string): string {
+  return WEEKDAY_NAMES[weekdayOf(day)]!;
+}
+
+/** "Fri 25 Dec" */
+export function niceDay(day: string): string {
+  return new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+}
+
+/** "Fri 25 Dec, 5:00 pm" in India. */
+export function niceTime(at: string): string {
+  const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(at));
+  return `${niceDay(dayOf(at))}, ${time}`;
+}

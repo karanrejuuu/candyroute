@@ -242,3 +242,63 @@ export function forecast(events: StockEvent[], rate: Rate, now: Date, opts: Fore
     lastCountAt: lastCount?.at ?? null,
   };
 }
+
+export interface ShelfPoint { t: number; level: number }
+export interface ShelfSeries {
+  /** Measured path: exact at each count, evenly sold in between. */
+  past: ShelfPoint[];
+  /** Expected path since the last count. */
+  future: ShelfPoint[];
+  counts: ShelfPoint[];
+}
+
+/** Data for the shelf chart. */
+export function shelfSeries(events: StockEvent[], perDay: number, now: Date, daysBack: number, daysAhead: number): ShelfSeries {
+  const from = now.getTime() - daysBack * DAY_MS;
+  const to = now.getTime() + daysAhead * DAY_MS;
+  const sorted = events.filter((e) => Date.parse(e.at) <= now.getTime()).sort(byTime);
+  const lastCount = sorted.findLastIndex((e) => e.kind === "count");
+  const past: ShelfPoint[] = [];
+  const future: ShelfPoint[] = [];
+  const counts: ShelfPoint[] = [];
+  let level = 0;
+  let t = 0;
+  sorted.forEach((e, i) => {
+    const at = Date.parse(e.at);
+    const into = i <= lastCount ? past : future;
+    if (e.kind === "count") {
+      level = e.qty;
+      counts.push({ t: at, level });
+    } else {
+      // Sell down to the moment of delivery at the pace seen up to the next count.
+      const next = sorted.findIndex((x, j) => j > i && x.kind === "count");
+      let pace = perDay;
+      if (next !== -1 && t) {
+        const more = sorted.slice(i, next).reduce((sum, x) => sum + x.qty, 0);
+        const days = (Date.parse(sorted[next]!.at) - t) / DAY_MS;
+        if (days > 0) pace = Math.max(0, (level + more - sorted[next]!.qty) / days);
+      }
+      if (t) level = Math.max(0, level - (pace * (at - t)) / DAY_MS);
+      into.push({ t: at, level });
+      level += e.qty;
+    }
+    into.push({ t: at, level });
+    t = at;
+  });
+  if (t) {
+    const start = future.at(-1) ?? { t, level };
+    if (!future.length) future.push(start);
+    const emptyAt = start.t + (start.level / perDay) * DAY_MS;
+    if (emptyAt < to) future.push({ t: emptyAt, level: 0 }, { t: to, level: 0 });
+    else future.push({ t: to, level: start.level - (perDay * (to - start.t)) / DAY_MS });
+  }
+  const clip = (points: ShelfPoint[]): ShelfPoint[] => {
+    const inside = points.filter((p) => p.t >= from);
+    const before = points.filter((p) => p.t < from).at(-1);
+    const first = inside[0];
+    if (!before || !first) return inside;
+    const share = (from - before.t) / (first.t - before.t);
+    return [{ t: from, level: before.level + (first.level - before.level) * share }, ...inside];
+  };
+  return { past: clip(past), future: clip(future), counts: counts.filter((c) => c.t >= from) };
+}
