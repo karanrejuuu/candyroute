@@ -38,7 +38,8 @@ export function useAct() {
     setError("");
     try {
       const out = await work();
-      router.refresh();
+      // `false` means it was kept on the phone. Refreshing with no signal would lose the page.
+      if (out !== false) router.refresh();
       return out;
     } catch (e) {
       if (e instanceof ActError && e.status === 401) router.push("/login");
