@@ -3,7 +3,10 @@ import type { Db } from "./db";
 import { fitRate, forecast, pooledRate, toIntervals, type Forecast, type StockEvent } from "./forecast";
 import * as input from "./inputs";
 import { planRoute, routeKm } from "./routing";
+import { relativeDay, rupees } from "./money";
 import { addDays, dayDiff, dayOf } from "./time";
+
+export { relativeDay, rupees };
 
 /** A problem the person can fix. Its message is safe to show. */
 export class UserError extends Error {
@@ -525,19 +528,4 @@ function levelOf(forecasts: ProductForecast[], today: string): Level {
   if (forecasts.some((f) => f.emptyNow >= 0.5)) return "out";
   if (forecasts.some((f) => f.callBy !== null && f.callBy <= today)) return "soon";
   return "ok";
-}
-
-export function relativeDay(day: string, today: string): string {
-  const d = dayDiff(today, day);
-  if (d === 0) return "today";
-  if (d === 1) return "tomorrow";
-  if (d === -1) return "yesterday";
-  return d > 0 ? `in ${d} days` : `${-d} days ago`;
-}
-
-export function rupees(paise: number): string {
-  const whole = paise % 100 === 0;
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency", currency: "INR", minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2,
-  }).format(paise / 100);
 }

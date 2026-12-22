@@ -15,7 +15,8 @@
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "eval:notes": "tsx evals/notes.ts",
-    "eval:policy": "tsx evals/policy.ts"
+    "eval:policy": "tsx evals/policy.ts",
+    "build:e2e": "NEXT_DIST_DIR=.next-e2e next build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

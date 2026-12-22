@@ -27,7 +27,7 @@ export const actions = {
     try {
       return { reading: await readNoteAI(anthropic(), note, s.products(), s.now()), by: "ai", warning: "" };
     } catch (e) {
-      console.error("AI note reading failed:", e);
+      console.error("AI note reading failed:", e instanceof Error ? e.message : e);
       return { reading: readNoteBasic(note, s.now()), by: "basic", warning: `${aiErrorMessage(e)} Used the simple reader instead.` };
     }
   },

@@ -123,8 +123,8 @@ const MIGRATIONS = [
   ) STRICT;
 
   INSERT INTO products (id, name, price_paise, pack_size, default_per_day, colour) VALUES
-    (1, 'Ginger candy', 4000, 5, 2, '#b45309'),
-    (2, 'Peanut candy', 5000, 5, 2, '#7c2d12');
+    (1, 'Ginger candy', 4000, 5, 2, '#b85c00'),
+    (2, 'Peanut candy', 5000, 5, 2, '#8c2f4b');
   `,
 ];
 
