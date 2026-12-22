@@ -1,0 +1,40 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: npm }
+      - run: npm ci
+      - run: npx next typegen && npm run typecheck
+      - run: npm test
+      - run: npm run eval:notes
+      - run: npm run eval:policy
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:e2e
+      - run: npm run test:e2e
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t candyroute .
+      - name: Start it and open the sign-in page
+        run: |
+          docker run -d --name app -p 3000:3000 -e APP_PIN=135790 candyroute
+          for i in $(seq 20); do curl -sf http://localhost:3000/login >/dev/null && break; sleep 1; done
+          curl -sf http://localhost:3000/login | grep -q CandyRoute || (docker logs app; exit 1)
+          curl -sf -X POST -H 'content-type: application/json' -d '{"pin":"135790"}' http://localhost:3000/api/login
