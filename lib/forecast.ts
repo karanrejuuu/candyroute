@@ -44,6 +44,8 @@ export interface Forecast {
   runsOutOn: string | null;
   /** Latest day to call and still deliver before the risk passes the tolerance. */
   callBy: string | null;
+  /** While on the phone: true if skipping an order now means ringing again within days. */
+  orderNow: boolean;
   suggestedQty: number;
   confidence: "low" | "medium" | "high";
   lastCountAt: string | null;
@@ -58,9 +60,17 @@ export interface ForecastOptions {
   packSize: number;
 }
 
-const PRIOR_DAYS = 14;
+const PRIOR_DAYS = 7;
+/** Do not plan to ring the same shop twice inside this many days. */
+export const MIN_CALL_GAP_DAYS = 5;
 const HALF_LIFE_DAYS = 45;
 const HORIZON_DAYS = 90;
+/**
+ * A shop's true rate wanders (weekends, festivals, school holidays). This is the assumed spread of
+ * next fortnight's rate around the fitted one. With 0 the model is badly overconfident for fast
+ * sellers: see evals/policy.ts, which measures it.
+ */
+const RATE_DRIFT_CV = 0.35;
 /** Ignore gaps under six hours: they are recounts, not selling time. */
 const MIN_INTERVAL_DAYS = 0.25;
 
@@ -98,40 +108,54 @@ export function fitRate(intervals: Interval[], priorPerDay: number, now: Date): 
     w: 0.5 ** (Math.max(0, now.getTime() - Date.parse(i.end)) / DAY_MS / HALF_LIFE_DAYS),
   }));
 
-  const solve = (exposure: (i: Interval) => number) => {
+  const solve = (demand: (i: Interval) => number) => {
     let a = a0;
     let b = b0;
     for (const i of weighted) {
-      a += i.w * i.sold;
-      b += i.w * exposure(i);
+      a += i.w * demand(i);
+      b += i.w * i.days;
     }
     return { a, b, perDay: a / b };
   };
 
-  // When the shelf ended empty, selling stopped at some unknown moment before the count. Estimate
-  // that moment from the current rate, refit, and repeat. Treating the whole gap as selling time
-  // would make fast-moving shops look slow, which is exactly the wrong mistake to make.
-  let fit = solve((i) => i.days);
-  for (let k = 0; k < 12; k++) {
-    const rate = fit.perDay;
-    fit = solve((i) => (i.censored ? Math.min(i.days, Math.max(i.sold / rate, MIN_INTERVAL_DAYS)) : i.days));
-  }
-  return { ...fit, intervals: intervals.length };
-}
-
-/** Average rate across shops for one product, used as the prior. */
-export function pooledRate(all: Interval[][], fallbackPerDay: number): number {
-  let sold = 0;
-  let days = 0;
-  for (const shop of all) {
-    for (const i of shop) {
-      if (i.censored) continue;
-      sold += i.sold;
-      days += i.days;
+  // When the shelf ended empty we only know demand was *at least* what sold. Expectation
+  // maximisation: replace the unknown demand with its expected value under the current rate, refit,
+  // repeat. Without this, an under-supplied shop looks slow, gets small orders, and stays empty.
+  let fit = solve((i) => i.sold);
+  if (intervals.some((i) => i.censored)) {
+    for (let k = 0; k < 60; k++) {
+      const rate = fit.perDay;
+      fit = solve((i) => (i.censored ? expectedDemandAbove(i.sold, rate * i.days) : i.sold));
+      if (Math.abs(fit.perDay - rate) < 1e-4 * rate) break;
     }
   }
-  // Two weeks of pseudo-data keeps one odd shop from setting the average.
-  return (sold + fallbackPerDay * PRIOR_DAYS) / (days + PRIOR_DAYS);
+  // Widen the posterior by the drift, keeping its mean.
+  const a = 1 / (1 / fit.a + RATE_DRIFT_CV ** 2);
+  return { a, b: a / fit.perDay, perDay: fit.perDay, intervals: intervals.length };
+}
+
+/** E[D | D >= k] for Poisson demand D with the given mean. */
+export function expectedDemandAbove(k: number, mean: number): number {
+  let term = 1; // P(D = n) relative to P(D = k), which avoids underflow.
+  let weight = 1;
+  let sum = k;
+  for (let n = k + 1; n < k + 10_000; n++) {
+    term *= mean / n;
+    weight += term;
+    sum += n * term;
+    if (n > mean && term < 1e-10 * weight) break;
+  }
+  return sum / weight;
+}
+
+/**
+ * Typical rate across shops for one product, used as the prior. Averages fitted rates, so shops
+ * that ran empty still count. Leaving them out would drop exactly the fastest sellers.
+ */
+export function pooledRate(all: Interval[][], fallbackPerDay: number, now: Date): number {
+  const rates = all.filter((x) => x.length > 0).map((x) => fitRate(x, fallbackPerDay, now).perDay);
+  // The fallback counts as two shops, so one odd shop cannot set the average.
+  return (rates.reduce((t, r) => t + r, 0) + 2 * fallbackPerDay) / (rates.length + 2);
 }
 
 /** P(demand over `days` >= k) under the Gamma-Poisson (negative binomial) predictive. */
@@ -212,6 +236,7 @@ export function forecast(events: StockEvent[], rate: Rate, now: Date, opts: Fore
     emptyNow: known ? emptyBy(0) : 0,
     runsOutOn,
     callBy,
+    orderNow: callBy !== null && callBy <= addDays(today, MIN_CALL_GAP_DAYS),
     suggestedQty: Math.ceil(wanted / pack) * pack,
     confidence: rate.intervals >= 4 && recent ? "high" : rate.intervals >= 2 ? "medium" : "low",
     lastCountAt: lastCount?.at ?? null,

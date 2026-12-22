@@ -98,8 +98,17 @@ describe("forecast", () => {
   });
 });
 
-it("pooledRate leaves out censored gaps", () => {
+it("pooledRate keeps shops that ran empty", () => {
   const end = ago(0);
-  const r = pooledRate([[{ sold: 1000, days: 1000, censored: true, end }, { sold: 560, days: 140, censored: false, end }]], 4);
-  expect(r).toBeCloseTo(4);
+  const slow = [{ sold: 20, days: 20, censored: false, end }];
+  const fast = [{ sold: 160, days: 20, censored: true, end }];
+  expect(pooledRate([slow, fast], 2, now)).toBeGreaterThan(pooledRate([slow], 2, now));
+});
+
+it("recovers a fast shop's rate even when it always sells out", () => {
+  // Shelf of 30 lasting an unknown part of each 7-day gap, plus one clean reading at 8/day.
+  const gaps = [0, 7, 14, 21].map((d) => ({ sold: 30, days: 7, censored: true, end: ago(d) }));
+  const clean = { sold: 16, days: 2, censored: false, end: ago(3) };
+  const r = fitRate([...gaps, clean], 3, now).perDay;
+  expect(r).toBeGreaterThan(30 / 7);
 });
